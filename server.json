@@ -1,0 +1,38 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.krutika-galvankar0502/webscore",
+  "title": "WebScore",
+  "description": "Check if Gemini, ChatGPT, Perplexity and Claude cite your site, and fix what they missed.",
+  "websiteUrl": "https://www.webscore.dev/api-docs#mcp",
+  "repository": {
+    "url": "https://github.com/krutika-galvankar0502/webscore-mcp",
+    "source": "github"
+  },
+  "version": "0.1.6",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "webscore-mcp",
+      "version": "0.1.6",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "WEBSCORE_API_KEY",
+          "description": "Your WebScore API key (free at webscore.dev/api-docs)",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "WEBSCORE_MOCK",
+          "description": "Set to 1 to try every tool with sample data, no key needed",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}

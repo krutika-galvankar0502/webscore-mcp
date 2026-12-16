@@ -1,0 +1,123 @@
+import { McpServer } from '@modelcontextprotocol/server'
+import * as z from 'zod/v4'
+import { asData, asError, compactGeo, compactCompare, compactAudit } from './format.js'
+
+export const VERSION = '0.1.6'
+
+const url = z.string().url().describe('Full URL of the site, e.g. https://example.com')
+const domain = z.string().min(3).max(200).describe('Domain of a site you already scanned, e.g. example.com')
+
+export const hostOf = u => {
+  try { return new URL(/^https?:\/\//i.test(u) ? u : `https://${u}`).hostname.replace(/^www\./, '').toLowerCase() }
+  catch { return String(u).toLowerCase().replace(/^www\./, '') }
+}
+
+// client: a WebScore SDK instance (or the mock). One server per client; it remembers the last
+// AI-visibility result per site, because the passage check needs that scan's answers.
+export function createServer(client) {
+  const server = new McpServer({ name: 'webscore', version: VERSION })
+  const lastGeo = new Map()
+
+  const run = async (label, fn, compact = x => x) => {
+    try { return asData(label, compact(await fn())) } catch (e) { return asError(e) }
+  }
+
+  server.registerTool('webscore_ai_visibility', {
+    title: 'Check AI visibility',
+    description: 'Asks Gemini, ChatGPT, Perplexity and Claude buyer questions about the site\'s brand and reports how often they mention and cite it. For every question it isn\'t cited for: the searches the AI ran, whether the site has a page for each, the sites quoted instead, and one next step with nextStepTool, the tool that carries it out (null when it needs off-site work). Each search has a verdict (covered / title-gap / no-page) the user can confirm or correct with webscore_review_search. COST: uses 1 of the user\'s 3 free scans per day and takes 30–90 seconds — confirm with the user before running it, and don\'t re-run it for the same site in one conversation.',
+    inputSchema: z.object({ url }),
+    annotations: { readOnlyHint: true, idempotentHint: false, openWorldHint: true },
+  }, async ({ url }) => run(`AI visibility for ${hostOf(url)}`, async () => {
+    const r = await client.geo(url)
+    lastGeo.set(hostOf(r?.domain ?? url), r)
+    return r
+  }, compactGeo))
+
+  server.registerTool('webscore_compare', {
+    title: 'Compare AI visibility of two sites',
+    description: 'Head-to-head AI visibility of two whole sites (e.g. the user\'s site and a competitor): mention and citation rates per engine, and a winner. Not for comparing passages — for a citationPath step, use the tool named in its nextStepTool. COST: uses the user\'s daily scan quota (3 free per day) and takes up to 90 seconds — confirm before running.',
+    inputSchema: z.object({ url1: url, url2: url }),
+    annotations: { readOnlyHint: true, idempotentHint: false, openWorldHint: true },
+  }, async ({ url1, url2 }) => run(`AI visibility: ${hostOf(url1)} vs ${hostOf(url2)}`, () => client.compare(url1, url2), compactCompare))
+
+  server.registerTool('webscore_aeo', {
+    title: 'AI readiness audit (AEO)',
+    description: 'Technical AI-readiness audit: llms.txt, AI crawler access, structured data, E-E-A-T signals, answer formatting. Returns a 0–100 score and issues with fixes. COST: 3 per day per user; takes up to 60 seconds.',
+    inputSchema: z.object({ url }),
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+  }, async ({ url }) => run(`AEO audit for ${hostOf(url)}`, () => client.aeo(url), compactAudit))
+
+  server.registerTool('webscore_site_audit', {
+    title: 'Site audit',
+    description: 'One of WebScore\'s site audits. health: HTML, security headers, SSL, email authentication. vitals: Core Web Vitals (mobile). seo: meta tags, Open Graph, structured data, canonicals. accessibility: WCAG 2.1 AA via Lighthouse. Where the audit finds them, issues list the affected elements (CSS selector + HTML snippet), and vitals gives lcpElement and clsElements — use these to find the code to change. COST: free, 10 of each per day; takes up to 2 minutes.',
+    inputSchema: z.object({ url, type: z.enum(['health', 'vitals', 'seo', 'accessibility']).describe('Which audit to run') }),
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+  }, async ({ url, type }) => run(`${type} audit for ${hostOf(url)}`, () => client[type](url), compactAudit))
+
+  server.registerTool('webscore_check_question', {
+    title: 'Check one question\'s passage',
+    description: 'For one question from webscore_ai_visibility\'s citationPath: compares the site\'s best passage with the page the AI quoted, and suggests a rewrite when the site\'s passage is weaker. Requires webscore_ai_visibility to have run for this site earlier in this conversation. COST: free, 30 per day; takes up to 2 minutes.',
+    inputSchema: z.object({ url, question: z.string().min(5).max(300).describe('The question exactly as it appears in citationPath') }),
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+  }, async ({ url, question }) => {
+    const geo = lastGeo.get(hostOf(url))
+    if (!geo) return asError(new Error(`No AI-visibility result for ${hostOf(url)} in this conversation yet. Run webscore_ai_visibility first — the passage check uses that scan's answers.`))
+    return run(`Passage check for "${question}"`, () => client.checkQuestion(url, question, geo))
+  })
+
+  server.registerTool('webscore_review_search', {
+    title: 'Review a search verdict',
+    description: 'Saves the user\'s review of one search from webscore_ai_visibility: is its verdict right (covered = the matched page answers the search; title-gap / no-page = the site has no page that clearly answers it)? Show the user the search, the verdict and the matched page, and ask. Only call this with the user\'s own explicit answer — never answer for them; if they skip or are unsure, don\'t call it. answer "yes" = the verdict is right; "no" = it is wrong — and if a page on the site does answer the search, pass it as pageUrl (required when the verdict is no-page). Answers go to the same place as reviews on webscore.dev; a verified site owner\'s answer becomes a label, anyone else\'s counts as feedback. COST: free, 60 per day.',
+    inputSchema: z.object({
+      domain,
+      search: z.string().min(2).max(300).describe('The search exactly as returned by webscore_ai_visibility'),
+      answer: z.enum(['yes', 'no']).describe('"yes" = the verdict is right, "no" = it is wrong'),
+      pageUrl: z.string().url().max(500).optional().describe('Only with "no": a page on the same site that answers the search'),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, async ({ domain, search, answer, pageUrl }) => {
+    const host = hostOf(domain)
+    if (pageUrl && answer === 'yes') pageUrl = undefined
+    if (pageUrl && hostOf(pageUrl) !== host && !hostOf(pageUrl).endsWith(`.${host}`)) return asError(new Error(`pageUrl must be a page on ${host}.`))
+    return run(`Search review saved for ${host}`, () => client.reviewSearch(host, search, answer, pageUrl ? { pageUrl } : {}))
+  })
+
+  server.registerTool('webscore_suggest_fixes', {
+    title: 'Suggest search fixes',
+    description: 'For searches the AI ran where the site has no page, or a page whose title doesn\'t say it answers the search: a suggested new page or new title. Run webscore_ai_visibility for the site first. COST: free, 10 per day.',
+    inputSchema: z.object({ domain }),
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  }, async ({ domain }) => run(`Suggested fixes for ${hostOf(domain)}`, () => client.suggestFixes(hostOf(domain))))
+
+  server.registerTool('webscore_decide_fix', {
+    title: 'Approve, edit or reject a fix',
+    description: 'Records the user\'s decision on a suggested fix. Only call this with the user\'s explicit decision — never decide for them. Approved fixes are tracked: after the user publishes the change, webscore_recheck confirms it is live and weekly checks show whether the original question gets cited. COST: free, 60 per day.',
+    inputSchema: z.object({
+      domain,
+      search: z.string().min(2).max(300).describe('The subQuery of the fix, exactly as returned by webscore_suggest_fixes'),
+      decision: z.enum(['approved', 'edited', 'rejected']),
+      title: z.string().max(200).optional().describe('Required when decision is "edited": the page title the user wants'),
+      h1: z.string().max(200).optional().describe('Optional, for "edited": the page heading'),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, async ({ domain, search, decision, title, h1 }) => {
+    if (decision === 'edited' && !title?.trim()) return asError(new Error('An edited fix needs a title.'))
+    return run(`Fix decision recorded for ${hostOf(domain)}`, () => client.decideFix(hostOf(domain), search, decision, { title, h1 }))
+  })
+
+  server.registerTool('webscore_recheck', {
+    title: 'Re-check pages after publishing',
+    description: 'After the user publishes a fix, re-reads the site\'s pages. Tracking of an approved fix starts only when the change is visible on the live page (notVisible lists the ones that aren\'t yet). COST: free, 5 per day — run it once after publishing, not repeatedly.',
+    inputSchema: z.object({ domain }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, async ({ domain }) => run(`Re-check for ${hostOf(domain)}`, () => client.recheck(hostOf(domain))))
+
+  server.registerTool('webscore_fix_outcomes', {
+    title: 'Fix results',
+    description: 'Approved fixes and their weekly results: whether the original question is now cited. COST: free, read-only.',
+    inputSchema: z.object({ domain }),
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  }, async ({ domain }) => run(`Fix results for ${hostOf(domain)}`, () => client.fixOutcomes(hostOf(domain))))
+
+  return server
+}

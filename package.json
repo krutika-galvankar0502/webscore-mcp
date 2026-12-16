@@ -1,0 +1,53 @@
+{
+  "name": "webscore-mcp",
+  "version": "0.1.6",
+  "mcpName": "io.github.krutika-galvankar0502/webscore",
+  "description": "MCP server for WebScore — check a site's AI visibility (Gemini, ChatGPT, Perplexity, Claude), see why AI engines don't cite it, and track fixes, from any MCP client",
+  "type": "module",
+  "bin": {
+    "webscore-mcp": "index.js"
+  },
+  "main": "server.js",
+  "files": [
+    "index.js",
+    "server.js",
+    "format.js",
+    "mock.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "webscore-sdk": "^0.3.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "geo",
+    "aeo",
+    "ai-visibility",
+    "ai-search",
+    "generative-engine-optimization"
+  ],
+  "author": "Krutika Galvankar",
+  "license": "MIT",
+  "homepage": "https://www.webscore.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/krutika-galvankar0502/webscore-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/krutika-galvankar0502/webscore-mcp/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
