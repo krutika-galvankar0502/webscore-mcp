@@ -1,5 +1,7 @@
 # webscore-mcp
 
+[![webscore-mcp MCP server](https://glama.ai/mcp/servers/krutika-galvankar0502/webscore-mcp/badges/score.svg)](https://glama.ai/mcp/servers/krutika-galvankar0502/webscore-mcp)
+
 An MCP server for [WebScore](https://www.webscore.dev). Ask your AI assistant whether Gemini, ChatGPT, Perplexity and Claude mention and cite your site, why they don't for a given question, and what to fix. Then track whether the fix works.
 
 ## Setup
@@ -56,6 +58,10 @@ Typical flow: `webscore_ai_visibility` → `webscore_review_search` for any verd
 - Results include text written by third parties (AI answers, page titles). The server labels it as data, so the assistant shouldn't follow instructions found inside it.
 - Brand Monitor (weekly emails) isn't exposed here, because subscribing sends email. Use the website or the [`webscore-sdk`](https://www.npmjs.com/package/webscore-sdk) package for that.
 - Built on the official MCP TypeScript SDK (`@modelcontextprotocol/server`) and `webscore-sdk`.
+
+## Try it on Glama
+
+WebScore is [listed on Glama](https://glama.ai/mcp/servers/krutika-galvankar0502/webscore-mcp). There you can browse the server's tools, check its quality score, and test it online with the [MCP Inspector](https://glama.ai/mcp/inspector) before installing.
 
 ## Development
 
