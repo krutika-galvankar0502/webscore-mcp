@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server'
 import * as z from 'zod/v4'
 import { asData, asError, compactGeo, compactCompare, compactAudit } from './format.js'
 
-export const VERSION = '0.1.6'
+export const VERSION = '0.1.7'
 
 const url = z.string().url().describe('Full URL of the site, e.g. https://example.com')
 const domain = z.string().min(3).max(200).describe('Domain of a site you already scanned, e.g. example.com')
