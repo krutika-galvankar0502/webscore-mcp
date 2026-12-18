@@ -39,6 +39,8 @@ export function compactGeo(r) {
   const g = r?.geo ?? {}
   return {
     site: r?.domain, brand: r?.brand, scannedAt: r?.scannedAt,
+    // Gemini only by default; offer enginesNotRun to the user (webscore_run_engine adds one).
+    enginesRun: r?.enginesRun ?? Object.keys(g.engines ?? {}), enginesNotRun: r?.enginesNotRun ?? [],
     mentionRatePct: pct(g.mentionRate), citationRatePct: pct(g.citationRate),
     answers: g.totalQueries, sentiment: g.sentiment, summary: g.summary,
     funnel: g.funnelStats,
@@ -74,6 +76,23 @@ export const compactElement = e => (e && typeof e === 'object' ? {
   selector: clipText(e.selector, 200), snippet: clipText(e.snippet, 200), label: clipText(e.label, 80),
 } : null)
 const elementsOf = list => (Array.isArray(list) ? list.map(compactElement).filter(e => e && (e.selector || e.snippet)).slice(0, 3) : [])
+
+// One engine's answers from webscore_run_engine: per question, mentioned/cited and its searches.
+export function compactEngine(r) {
+  const results = (r?.results ?? []).filter(x => x?.available !== false)
+  const n = results.length
+  return {
+    engine: r?.engine, available: r?.available !== false && n > 0, error: r?.error ?? null,
+    mentionRatePct: n ? Math.round(results.filter(x => x.mentioned).length / n * 100) : null,
+    citationRatePct: n ? Math.round(results.filter(x => x.cited).length / n * 100) : null,
+    answers: (r?.results ?? []).map(x => ({
+      question: x.prompt, stage: x.stage ?? null, answered: x.available !== false,
+      mentioned: !!x.mentioned, cited: !!x.cited,
+      searches: Array.isArray(x.subQueries) ? x.subQueries.slice(0, 4) : null,
+    })),
+    enginesNotRun: r?.enginesNotRun ?? [],
+  }
+}
 
 const compactIssue = i => {
   const out = { severity: i.severity, title: i.title, problem: i.problem, fix: i.fix }

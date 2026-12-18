@@ -38,8 +38,9 @@ Requires Node.js 20 or later.
 
 | Tool | What it does | Cost (per day) |
 |---|---|---|
-| `webscore_ai_visibility` | Mention and citation rates across 4 AI engines. For each question you weren't cited for, it shows what the AI searched, whether you have a page for it, who it quoted instead and one next step | 1 of 3 free scans |
-| `webscore_compare` | Head-to-head AI visibility of two sites | uses scan quota |
+| `webscore_ai_visibility` | Mention and citation rates, Gemini by default (ask for ChatGPT, Perplexity or Claude too). For each question you weren't cited for, it shows what the AI searched, whether you have a page for it, who it quoted instead and one next step | 1 of 3 free scans |
+| `webscore_run_engine` | Adds ChatGPT, Perplexity or Claude to that check with the same questions, only when you ask | 1 scan each |
+| `webscore_compare` | Head-to-head AI visibility of two sites (Gemini by default) | 2 scans |
 | `webscore_aeo` | AI-readiness audit (llms.txt, crawler access, structured data, E-E-A-T) | 3 |
 | `webscore_site_audit` | Site audits, one per call: `vitals` Core Web Vitals (mobile) · `seo` meta tags, Open Graph, structured data, canonicals · `accessibility` WCAG 2.1 AA via Lighthouse · `health` HTML, security headers, SSL, email authentication | 10 each |
 | `webscore_check_question` | Your best passage vs the page the AI quoted, with a rewrite if yours is weaker | 30 |
@@ -51,7 +52,7 @@ Requires Node.js 20 or later.
 
 Each tool's description states its cost, so the assistant can check with you before spending a scan.
 
-Typical flow: `webscore_ai_visibility` → `webscore_review_search` for any verdict that looks wrong → `webscore_check_question` or `webscore_suggest_fixes` → `webscore_decide_fix` → you publish → `webscore_recheck` → `webscore_fix_outcomes` a week later.
+Typical flow: `webscore_ai_visibility` (Gemini) → `webscore_run_engine` if you want another engine → `webscore_review_search` for any verdict that looks wrong → `webscore_check_question` or `webscore_suggest_fixes` → `webscore_decide_fix` → you publish → `webscore_recheck` → `webscore_fix_outcomes` a week later.
 
 ## Notes
 

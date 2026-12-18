@@ -6,11 +6,18 @@ const host = u => { try { return new URL(u).hostname.replace(/^www\./, '') } cat
 const wait = () => new Promise(r => setTimeout(r, 50))
 
 export class MockWebScore {
-  async geo(url) {
+  async geo(url, { engines } = {}) {
     await wait()
     const domain = host(url)
+    const ran = engines?.length ? engines : ['gemini']
     return {
       url, brand: 'Example', domain, scannedAt: new Date().toISOString(),
+      enginesRun: ran, enginesNotRun: ['gemini', 'chatgpt', 'perplexity', 'claude'].filter(e => !ran.includes(e)),
+      prompts: [
+        { prompt: 'What are the best example tools?', stage: 'awareness' },
+        { prompt: 'Is Example good for small teams?', stage: 'consideration' },
+        { prompt: 'How much does Example cost?', stage: 'decision' },
+      ],
       geo: {
         mentionRate: 0.5, citationRate: 0.4, sentiment: 'positive', mentionCount: 5, totalQueries: 10,
         summary: `${MOCK_NOTE} Example is mentioned in half of AI answers but missed on "best tools" questions.`,
@@ -36,6 +43,13 @@ export class MockWebScore {
       usage: { scansToday: 1, limit: 3, tier: 'free' },
       mock: true,
     }
+  }
+  async geoEngine(url, engine, prompts) {
+    await wait()
+    return { available: true, error: null, note: MOCK_NOTE, results: (prompts ?? []).map((p, i) => ({
+      prompt: p.prompt ?? p, stage: p.stage ?? null, available: true, mentioned: i > 0, cited: i === 2,
+      subQueries: engine === 'claude' || engine === 'gemini' ? [`${p.prompt ?? p} 2026`] : null,
+    })) }
   }
   async compare(url1, url2) {
     await wait()

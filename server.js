@@ -1,11 +1,12 @@
 import { McpServer } from '@modelcontextprotocol/server'
 import * as z from 'zod/v4'
-import { asData, asError, compactGeo, compactCompare, compactAudit } from './format.js'
+import { asData, asError, compactGeo, compactCompare, compactAudit, compactEngine } from './format.js'
 
-export const VERSION = '0.1.7'
+export const VERSION = '0.2.0'
 
 const url = z.string().url().describe('Full URL of the site, e.g. https://example.com')
 const domain = z.string().min(3).max(200).describe('Domain of a site you already scanned, e.g. example.com')
+const engineList = z.array(z.enum(['gemini', 'chatgpt', 'perplexity', 'claude'])).max(4).optional()
 
 export const hostOf = u => {
   try { return new URL(/^https?:\/\//i.test(u) ? u : `https://${u}`).hostname.replace(/^www\./, '').toLowerCase() }
@@ -24,21 +25,42 @@ export function createServer(client) {
 
   server.registerTool('webscore_ai_visibility', {
     title: 'Check AI visibility',
-    description: 'Asks Gemini, ChatGPT, Perplexity and Claude buyer questions about the site\'s brand and reports how often they mention and cite it. For every question it isn\'t cited for: the searches the AI ran, whether the site has a page for each, the sites quoted instead, and one next step with nextStepTool, the tool that carries it out (null when it needs off-site work). Each search has a verdict (covered / title-gap / no-page) the user can confirm or correct with webscore_review_search. COST: uses 1 of the user\'s 3 free scans per day and takes 30–90 seconds — confirm with the user before running it, and don\'t re-run it for the same site in one conversation.',
-    inputSchema: z.object({ url }),
+    description: 'Asks AI engines buyer questions about the site\'s brand and reports how often they mention and cite it. Runs Gemini only unless the user asks for more engines (engines: chatgpt, perplexity, claude). After showing the results, offer to check the engines in enginesNotRun with webscore_run_engine, one at a time, and only run them if the user says yes. For every question it isn\'t cited for: the searches the AI ran, whether the site has a page for each, the sites quoted instead, and one next step with nextStepTool, the tool that carries it out (null when it needs off-site work). Each search has a verdict (covered / title-gap / no-page) the user can confirm or correct with webscore_review_search. COST: uses 1 of the user\'s 3 free scans per day and takes 30–90 seconds — confirm with the user before running it, and don\'t re-run it for the same site in one conversation.',
+    inputSchema: z.object({ url, engines: engineList.describe('Optional. Engines to run; default is Gemini only. Only add more when the user asks.') }),
     annotations: { readOnlyHint: true, idempotentHint: false, openWorldHint: true },
-  }, async ({ url }) => run(`AI visibility for ${hostOf(url)}`, async () => {
-    const r = await client.geo(url)
+  }, async ({ url, engines }) => run(`AI visibility for ${hostOf(url)}`, async () => {
+    const r = await client.geo(url, engines?.length ? { engines } : {})
     lastGeo.set(hostOf(r?.domain ?? url), r)
     return r
   }, compactGeo))
 
+  server.registerTool('webscore_run_engine', {
+    title: 'Check one more AI engine',
+    description: 'Adds one AI engine (chatgpt, perplexity, claude, or gemini) to the last webscore_ai_visibility result for this site, asking it the same questions so the results compare. Only run it when the user asks for that engine — offer the ones in enginesNotRun, don\'t run them all unasked. Its answers are added to the stored result, so webscore_check_question can use them. COST: uses 1 of the user\'s daily scans per engine; takes 20–60 seconds.',
+    inputSchema: z.object({ url, engine: z.enum(['gemini', 'chatgpt', 'perplexity', 'claude']) }),
+    annotations: { readOnlyHint: true, idempotentHint: false, openWorldHint: true },
+  }, async ({ url, engine }) => {
+    const key = hostOf(url)
+    const geo = lastGeo.get(key)
+    if (!geo) return asError(new Error(`No AI-visibility result for ${key} in this conversation yet. Run webscore_ai_visibility first — the extra engine answers that scan's questions.`))
+    if (!Array.isArray(geo.prompts) || !geo.prompts.length) return asError(new Error('That scan didn\'t return its questions, so another engine can\'t be added to it. Run webscore_ai_visibility again with engines including ' + engine + '.'))
+    if (geo.geo?.engines?.[engine]) return asError(new Error(`${engine} is already in this result.`))
+    return run(`${engine} answers for ${key}`, async () => {
+      const r = await client.geoEngine(url, engine, geo.prompts, { brand: geo.brand, domain: geo.domain })
+      // Keep the stored scan complete, so the passage check sees this engine's answers too.
+      geo.geo = { ...(geo.geo ?? {}), engines: { ...(geo.geo?.engines ?? {}), [engine]: r } }
+      geo.enginesRun = [...new Set([...(geo.enginesRun ?? []), engine])]
+      geo.enginesNotRun = (geo.enginesNotRun ?? []).filter(e => e !== engine)
+      return { engine, ...r, enginesNotRun: geo.enginesNotRun }
+    }, compactEngine)
+  })
+
   server.registerTool('webscore_compare', {
     title: 'Compare AI visibility of two sites',
-    description: 'Head-to-head AI visibility of two whole sites (e.g. the user\'s site and a competitor): mention and citation rates per engine, and a winner. Not for comparing passages — for a citationPath step, use the tool named in its nextStepTool. COST: uses the user\'s daily scan quota (3 free per day) and takes up to 90 seconds — confirm before running.',
-    inputSchema: z.object({ url1: url, url2: url }),
+    description: 'Head-to-head AI visibility of two whole sites (e.g. the user\'s site and a competitor): mention and citation rates per engine, and a winner. Not for comparing passages — for a citationPath step, use the tool named in its nextStepTool. COST: uses 2 of the user\'s daily scans (one per site), Gemini only unless engines is set; takes up to 90 seconds — confirm before running.',
+    inputSchema: z.object({ url1: url, url2: url, engines: engineList.describe('Optional. Engines to run for both sites; default is Gemini only.') }),
     annotations: { readOnlyHint: true, idempotentHint: false, openWorldHint: true },
-  }, async ({ url1, url2 }) => run(`AI visibility: ${hostOf(url1)} vs ${hostOf(url2)}`, () => client.compare(url1, url2), compactCompare))
+  }, async ({ url1, url2, engines }) => run(`AI visibility: ${hostOf(url1)} vs ${hostOf(url2)}`, () => client.compare(url1, url2, engines?.length ? { engines } : {}), compactCompare))
 
   server.registerTool('webscore_aeo', {
     title: 'AI readiness audit (AEO)',

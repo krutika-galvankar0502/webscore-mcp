@@ -23,12 +23,12 @@ function recorder() {
 
 const text = r => r.content.map(c => c.text).join('\n')
 
-test('lists the 10 tools, each with a cost note and annotations', async () => {
+test('lists the 11 tools, each with a cost note and annotations', async () => {
   const client = await connect(new MockWebScore())
   const { tools } = await client.listTools()
   assert.deepEqual(tools.map(t => t.name).sort(), [
     'webscore_aeo', 'webscore_ai_visibility', 'webscore_check_question', 'webscore_compare', 'webscore_decide_fix',
-    'webscore_fix_outcomes', 'webscore_recheck', 'webscore_review_search', 'webscore_site_audit', 'webscore_suggest_fixes',
+    'webscore_fix_outcomes', 'webscore_recheck', 'webscore_review_search', 'webscore_run_engine', 'webscore_site_audit', 'webscore_suggest_fixes',
   ])
   for (const t of tools) {
     assert.match(t.description, /COST:/, `${t.name} states its cost`)
@@ -116,6 +116,43 @@ test('review_search: sends the answer; pageUrl only with "no" and only on the sa
   ])
   const bad = await client.callTool({ name: 'webscore_review_search', arguments: { domain: 'example.com', search: 'best tools', answer: 'maybe' } })
   assert.equal(bad.isError, true)
+})
+
+const jsonOf = r => { const t = text(r); return JSON.parse(t.slice(t.indexOf('```json') + 7, t.lastIndexOf('```'))) }
+
+test('ai_visibility runs Gemini only unless engines are asked for, and lists the rest', async () => {
+  const { rec, calls } = recorder()
+  const client = await connect(rec)
+  const r = jsonOf(await client.callTool({ name: 'webscore_ai_visibility', arguments: { url: 'https://example.com' } }))
+  assert.deepEqual(calls[0], ['geo', 'https://example.com', {}])
+  assert.deepEqual(r.enginesRun, ['gemini'])
+  assert.deepEqual(r.enginesNotRun, ['chatgpt', 'perplexity', 'claude'])
+  await client.callTool({ name: 'webscore_ai_visibility', arguments: { url: 'https://other.com', engines: ['gemini', 'claude'] } })
+  assert.deepEqual(calls[1], ['geo', 'https://other.com', { engines: ['gemini', 'claude'] }])
+  const bad = await client.callTool({ name: 'webscore_ai_visibility', arguments: { url: 'https://x.com', engines: ['bard'] } })
+  assert.equal(bad.isError, true)
+  await client.callTool({ name: 'webscore_compare', arguments: { url1: 'https://a.com', url2: 'https://b.com' } })
+  assert.deepEqual(calls.at(-1), ['compare', 'https://a.com', 'https://b.com', {}])
+})
+
+test('run_engine: needs a scan first, reuses its questions, and feeds the passage check', async () => {
+  const { rec, calls } = recorder()
+  const client = await connect(rec)
+  const first = await client.callTool({ name: 'webscore_run_engine', arguments: { url: 'https://example.com', engine: 'claude' } })
+  assert.equal(first.isError, true)
+  assert.equal(calls.length, 0)
+  await client.callTool({ name: 'webscore_ai_visibility', arguments: { url: 'https://example.com' } })
+  const r = jsonOf(await client.callTool({ name: 'webscore_run_engine', arguments: { url: 'https://www.example.com', engine: 'claude' } }))
+  const [name, url, engine, prompts, opts] = calls[1]
+  assert.equal(name, 'geoEngine'); assert.equal(engine, 'claude')
+  assert.equal(prompts.length, 3); assert.equal(opts.domain, 'example.com')
+  assert.equal(r.engine, 'claude'); assert.equal(r.mentionRatePct, 67); assert.equal(r.citationRatePct, 33)
+  assert.deepEqual(r.enginesNotRun, ['chatgpt', 'perplexity'])
+  const again = await client.callTool({ name: 'webscore_run_engine', arguments: { url: 'https://example.com', engine: 'claude' } })
+  assert.equal(again.isError, true, 'the same engine is not run twice')
+  await client.callTool({ name: 'webscore_check_question', arguments: { url: 'https://example.com', question: 'What are the best example tools?' } })
+  const geoPassed = calls.at(-1)[3]
+  assert.ok(geoPassed.geo.engines.claude, 'the passage check sees the added engine')
 })
 
 test('decide_fix: edited needs a title; domain is normalised', async () => {

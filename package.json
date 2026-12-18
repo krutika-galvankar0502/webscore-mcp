@@ -1,6 +1,6 @@
 {
   "name": "webscore-mcp",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "mcpName": "io.github.krutika-galvankar0502/webscore",
   "description": "MCP server for WebScore — check a site's AI visibility (Gemini, ChatGPT, Perplexity, Claude), see why AI engines don't cite it, and track fixes, from any MCP client",
   "type": "module",
@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
-    "webscore-sdk": "^0.3.3",
+    "webscore-sdk": "^0.4.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
