@@ -13,7 +13,7 @@ test('runs over stdio in mock mode: list tools and call one', async () => {
   try {
     await client.connect(transport)
     const { tools } = await client.listTools()
-    assert.equal(tools.length, 11)
+    assert.equal(tools.length, 14)
     const r = await client.callTool({ name: 'webscore_ai_visibility', arguments: { url: 'https://example.com' } })
     assert.ok(!r.isError)
     assert.match(r.content[0].text, /MOCK DATA/)

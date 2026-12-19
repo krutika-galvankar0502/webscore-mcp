@@ -49,10 +49,13 @@ Requires Node.js 20 or later.
 | `webscore_decide_fix` | Approve, edit or reject a suggested fix (only with your decision) | 60 |
 | `webscore_recheck` | After you publish, it confirms the change is live and starts tracking it | 5 |
 | `webscore_fix_outcomes` | Weekly results: is the original question now cited? | read-only |
+| `webscore_history` | Past scans and audits of a site on your account, and what changed since the previous scan: questions better or worse, competitors and sites newly cited | free |
+| `webscore_question_history` | Each question across your stored scans, named-least first: how often each engine named and cited you, and whether it is stable or flipping | free |
+| `webscore_cited_sources` | Sites AI cited for your questions: your own pages, and the other sites cited when you were not named | free |
 
-Each tool's description states its cost, so the assistant can check with you before spending a scan.
+Each tool's description states its cost, so the assistant can check with you before spending a scan. The three history tools only read scans already stored on your account (run with your API key or while signed in to webscore.dev), so they're free and can be asked as often as you like.
 
-Typical flow: `webscore_ai_visibility` (Gemini) → `webscore_run_engine` if you want another engine → `webscore_review_search` for any verdict that looks wrong → `webscore_check_question` or `webscore_suggest_fixes` → `webscore_decide_fix` → you publish → `webscore_recheck` → `webscore_fix_outcomes` a week later.
+Typical flow: `webscore_ai_visibility` (Gemini) → `webscore_run_engine` if you want another engine → `webscore_review_search` for any verdict that looks wrong → `webscore_check_question` or `webscore_suggest_fixes` → `webscore_decide_fix` → you publish → `webscore_recheck` → `webscore_fix_outcomes` a week later. Before a new scan, `webscore_history` / `webscore_question_history` / `webscore_cited_sources` answer "what changed", "which questions are we losing" and "who gets cited instead" from stored scans, for free.
 
 ## Notes
 

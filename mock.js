@@ -71,4 +71,20 @@ export class MockWebScore {
   async reviewSearch(domain, search, answer, { pageUrl } = {}) { await wait(); return { ok: true, counted: true, label: answer === 'yes' ? 'covered' : (pageUrl ? 'covered' : 'no-page'), note: MOCK_NOTE } }
   async recheck() { await wait(); return { coverage: null, changed: [], trackingStarted: [], notVisible: ['best example tools 2026'], note: MOCK_NOTE } }
   async fixOutcomes() { await wait(); return { outcomes: [], note: MOCK_NOTE } }
+  async history({ domain } = {}) {
+    await wait()
+    const d = domain || 'example.com', day = 86_400_000, now = Date.UTC(2026, 11, 18)
+    const ans = (engine, query, mentioned, cited, checkedAt, nonBrand = []) => ({
+      engine, query, stage: null, mentioned, cited, misidentified: false, checkedAt,
+      citedUrls: cited ? [`https://${d}/pricing`] : [], competitorsMentioned: mentioned ? [] : ['Rival One'],
+      nonBrandCitations: nonBrand, subQueries: null,
+    })
+    const q1 = 'What are the best example tools?', q2 = 'How much does Example cost?'
+    const scan = (ts, rate, cite, answers) => ({ agent: 'geo', mock: true, url: `https://${d}`, domain: d, brand: 'Example', timestamp: ts, mentionRate: rate, citationRate: cite, sentiment: 'positive', totalQueries: answers.length, geoEnginesUsed: ['gemini'], geoQueryResults: answers })
+    return { tier: 'free', traces: [
+      scan(now, 50, 50, [ans('gemini', q1, false, false, 'c3', ['https://toolsroundup.example/best', 'https://rival-one.com/']), ans('gemini', q2, true, true, 'c4')]),
+      { agent: 'aeo', mock: true, url: `https://${d}`, domain: d, timestamp: now - 2 * day, score: 72 },
+      scan(now - 7 * day, 0, 0, [ans('gemini', q1, false, false, 'c1', ['https://toolsroundup.example/best']), ans('gemini', q2, false, false, 'c2', ['https://rival-one.com/pricing'])]),
+    ] }
+  }
 }

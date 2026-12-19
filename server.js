@@ -1,8 +1,9 @@
 import { McpServer } from '@modelcontextprotocol/server'
 import * as z from 'zod/v4'
 import { asData, asError, compactGeo, compactCompare, compactAudit, compactEngine } from './format.js'
+import { historySummary, questionHistory, citedSources } from './history.js'
 
-export const VERSION = '0.2.0'
+export const VERSION = '0.3.0'
 
 const url = z.string().url().describe('Full URL of the site, e.g. https://example.com')
 const domain = z.string().min(3).max(200).describe('Domain of a site you already scanned, e.g. example.com')
@@ -140,6 +141,34 @@ export function createServer(client) {
     inputSchema: z.object({ domain }),
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   }, async ({ domain }) => run(`Fix results for ${hostOf(domain)}`, () => client.fixOutcomes(hostOf(domain))))
+
+  // ── Stored history (0.3.0): free — reads this account's saved scans, runs nothing ──────────
+  const FREE = 'COST: free — reads scans already stored on this account (run with this API key or while signed in to webscore.dev); runs no scan and uses no quota. Prefer it over a new scan when the user asks about past results or trends.'
+  const fromHistory = async (domain, fn) => {
+    const { traces } = await client.history({ domain: hostOf(domain) })
+    return fn(traces, hostOf(domain))
+  }
+
+  server.registerTool('webscore_history', {
+    title: 'Past scans and what changed',
+    description: `Past AI-visibility scans and audits of a site on this account, newest first: date, mention and citation rates, engines, audit scores. changeSincePrevious compares the latest two AI-visibility scans: questions that got better or worse, competitors newly named, sites newly cited. If enginesComparable is false, say the rate change partly comes from different engines running. ${FREE}`,
+    inputSchema: z.object({ domain, limit: z.number().int().min(1).max(50).optional().describe('How many past scans to list (default 10)') }),
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  }, async ({ domain, limit }) => run(`Stored history for ${hostOf(domain)}`, () => fromHistory(domain, (t, h) => historySummary(t, h, { limit }))))
+
+  server.registerTool('webscore_question_history', {
+    title: 'Each question over time',
+    description: `Every question asked about the site across its stored AI-visibility scans, named-least first: how many answers, how often the brand was named and cited, per engine, and whether the result is stable or flipping between scans. Use it to pick the questions to work on, then webscore_ai_visibility (a new scan) only if the user wants current results. ${FREE}`,
+    inputSchema: z.object({ domain, limit: z.number().int().min(1).max(60).optional().describe('How many questions to list (default 25)') }),
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  }, async ({ domain, limit }) => run(`Question history for ${hostOf(domain)}`, () => fromHistory(domain, (t, h) => questionHistory(t, h, { limit }))))
+
+  server.registerTool('webscore_cited_sources', {
+    title: 'Sites AI cites for your questions',
+    description: `Which pages AI answers cited across the site's stored scans: the site's own pages, and other sites, sorted by how often they were cited in answers that did not name the brand — the sites AI relies on instead (candidates for outreach, or for a better page on the user's site). Don't claim those sites never mention the brand; the data only says the answer didn't. ${FREE}`,
+    inputSchema: z.object({ domain, limit: z.number().int().min(1).max(50).optional().describe('How many sites/pages to list (default 20)') }),
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  }, async ({ domain, limit }) => run(`Cited sources for ${hostOf(domain)}`, () => fromHistory(domain, (t, h) => citedSources(t, h, { limit }))))
 
   return server
 }

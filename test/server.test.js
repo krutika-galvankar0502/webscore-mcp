@@ -23,13 +23,19 @@ function recorder() {
 
 const text = r => r.content.map(c => c.text).join('\n')
 
-test('lists the 11 tools, each with a cost note and annotations', async () => {
+test('lists the 14 tools, each with a cost note and annotations', async () => {
   const client = await connect(new MockWebScore())
   const { tools } = await client.listTools()
   assert.deepEqual(tools.map(t => t.name).sort(), [
-    'webscore_aeo', 'webscore_ai_visibility', 'webscore_check_question', 'webscore_compare', 'webscore_decide_fix',
-    'webscore_fix_outcomes', 'webscore_recheck', 'webscore_review_search', 'webscore_run_engine', 'webscore_site_audit', 'webscore_suggest_fixes',
+    'webscore_aeo', 'webscore_ai_visibility', 'webscore_check_question', 'webscore_cited_sources', 'webscore_compare', 'webscore_decide_fix',
+    'webscore_fix_outcomes', 'webscore_history', 'webscore_question_history', 'webscore_recheck', 'webscore_review_search', 'webscore_run_engine',
+    'webscore_site_audit', 'webscore_suggest_fixes',
   ])
+  for (const n of ['webscore_history', 'webscore_question_history', 'webscore_cited_sources']) {
+    const t = tools.find(x => x.name === n)
+    assert.match(t.description, /COST: free/, `${n} says it is free`)
+    assert.equal(t.annotations.readOnlyHint, true)
+  }
   for (const t of tools) {
     assert.match(t.description, /COST:/, `${t.name} states its cost`)
     assert.ok(t.annotations, `${t.name} has annotations`)
@@ -195,4 +201,31 @@ test('nextStepTool: passage steps go to check_question (free), never to webscore
   const out = compactGeo({ citationPath: [{ question: 'q', nextStep: { kind: 'offsite', text: 'Get listed in roundups' } }, { question: 'q2', nextStep: { kind: 'compare', text: 'Compare passages' } }] })
   assert.equal(out.citationPath[0].nextStepTool, null)
   assert.equal(out.citationPath[1].nextStepTool, 'webscore_check_question')
+})
+
+
+test('history tools read stored scans only — no scan is run', async () => {
+  const { rec, calls } = recorder()
+  const client = await connect(rec)
+  const h = jsonOf(await client.callTool({ name: 'webscore_history', arguments: { domain: 'www.example.com' } }))
+  assert.equal(h.site, 'example.com')
+  assert.equal(h.stored.aiVisibilityScans, 2)
+  assert.equal(h.audits[0].type, 'aeo')
+  assert.equal(h.changeSincePrevious.mentionRatePct.from, 0)
+  assert.equal(h.changeSincePrevious.mentionRatePct.to, 50)
+  assert.deepEqual(h.changeSincePrevious.questionsBetter.map(q => q.question), ['How much does Example cost?'])
+  assert.equal(h.changeSincePrevious.enginesComparable, true)
+  assert.deepEqual(h.changeSincePrevious.newSitesCited, ['rival-one.com'].filter(() => false), 'rival-one.com was already cited before')
+
+  const q = jsonOf(await client.callTool({ name: 'webscore_question_history', arguments: { domain: 'example.com' } }))
+  assert.equal(q.questions[0].question, 'What are the best example tools?', 'named least comes first')
+  assert.equal(q.questions[0].namedPct, 0)
+  assert.equal(q.questions[1].consistency, 'flipping')
+
+  const c = jsonOf(await client.callTool({ name: 'webscore_cited_sources', arguments: { domain: 'example.com' } }))
+  assert.equal(c.otherSites[0].site, 'toolsroundup.example')
+  assert.equal(c.otherSites[0].citedWhenYouWereNotNamed, 2)
+  assert.equal(c.yourPages[0].page, 'https://example.com/pricing')
+
+  assert.deepEqual([...new Set(calls.map(x => x[0]))], ['history'], 'only history() was called')
 })
